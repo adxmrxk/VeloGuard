@@ -126,6 +126,19 @@ from .mask_generator import (
     MaskExporter,
     MaskAnalyzer,
     AnnotationMask,
+    MaskConfig,
+)
+
+# Evaluation Metrics
+from .metrics import (
+    DetectionEvaluator,
+    TrackingEvaluator,
+    SegmentationEvaluator,
+    DepthEvaluator,
+    DetectionMetrics,
+    TrackingMetrics,
+    SegmentationMetrics,
+    DepthMetrics,
 )
 
 __all__ = [
@@ -192,4 +205,14 @@ __all__ = [
     "MaskExporter",
     "MaskAnalyzer",
     "AnnotationMask",
+    "MaskConfig",
+    # Evaluation Metrics
+    "DetectionEvaluator",
+    "TrackingEvaluator",
+    "SegmentationEvaluator",
+    "DepthEvaluator",
+    "DetectionMetrics",
+    "TrackingMetrics",
+    "SegmentationMetrics",
+    "DepthMetrics",
 ]
