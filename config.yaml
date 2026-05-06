@@ -1,0 +1,197 @@
+# VeloGuard-Sim Configuration
+# ============================
+# Complete system configuration for edge-optimized perception
+# Supports automotive, aerial, and satellite imagery processing
+
+system:
+  name: "VeloGuard-Sim"
+  version: "0.3.0"
+  log_level: "INFO"  # DEBUG, INFO, WARNING, ERROR
+  mode: "automotive"  # automotive, aerial, satellite
+
+# Camera intrinsics configuration
+camera:
+  image_width: 1920
+  image_height: 1080
+  focal_length_mm: 4.0
+  sensor_width_mm: 6.17
+  sensor_height_mm: 4.55
+  # Alternatively, specify pixel focal lengths directly:
+  # fx: 1244.0
+  # fy: 949.0
+  # cx: 960.0
+  # cy: 540.0
+
+# Detection model configuration
+detector:
+  # Model selection (auto-selects if path not specified)
+  model_path: null  # null = auto-select yolo11n/yolov8n
+
+  # Inference settings
+  device: "auto"  # auto, cuda, cpu
+  half_precision: false  # FP16 inference (CUDA only)
+
+  # Detection thresholds
+  confidence_threshold: 0.30
+  iou_threshold: 0.45
+
+  # Input size (width, height)
+  input_size: [640, 640]
+
+  # Class filtering (null = all classes)
+  # filter_classes: ["person", "car", "truck", "bus", "bicycle", "motorcycle"]
+  filter_classes: null
+
+# ONNX inference engine (for deployment)
+onnx_engine:
+  enabled: false
+  model_path: "exports/yolo11n_fp16.onnx"
+  providers: null  # null = auto-detect, or ["CUDAExecutionProvider", "CPUExecutionProvider"]
+  num_threads: 4
+
+# Multi-object tracker configuration
+tracker:
+  enabled: true
+  max_age: 30  # Frames to keep track without detection
+  min_hits: 3  # Min detections before track confirmed
+  iou_threshold: 0.3  # Association threshold
+
+# Depth estimation configuration
+depth_estimation:
+  enabled: true
+  method: "pinhole"  # pinhole, learned (future)
+
+  # Distance bounds (meters)
+  min_distance: 0.5
+  max_distance: 200.0
+
+  # Estimation strategy
+  prefer_width: true  # Width-based estimation preferred
+  combine_estimates: true  # Combine width/height estimates
+
+  # Object size priors (override defaults)
+  custom_priors:
+    # class_name: [width_m, height_m]
+    # car: [1.85, 1.5]
+    # person: [0.5, 1.75]
+
+# Threat assessment configuration
+threat_assessment:
+  enabled: true
+  fps: 30.0  # Camera frame rate for TTC calculation
+
+  # TTC thresholds (seconds)
+  ttc_critical: 1.5
+  ttc_high: 3.0
+  ttc_medium: 5.0
+  ttc_low: 10.0
+
+  # Distance thresholds (meters)
+  dist_critical: 3.0
+  dist_high: 8.0
+  dist_medium: 15.0
+  dist_low: 30.0
+
+  # Ego lane width for collision probability
+  ego_lane_width: 3.5
+  prediction_horizon: 30  # Frames to predict ahead
+
+# Bird's Eye View configuration
+bev:
+  enabled: true
+
+  # BEV image dimensions
+  width: 400
+  height: 600
+
+  # World space coverage (meters)
+  x_range: [-20.0, 20.0]  # Lateral
+  z_range: [0.0, 60.0]    # Forward
+
+  # Ego vehicle dimensions
+  ego_width: 1.8
+  ego_length: 4.5
+
+  # Visual settings
+  grid_spacing: 10.0
+  show_grid: true
+  show_ego: true
+  show_trajectories: true
+  show_danger_zones: true
+
+# Pipeline configuration
+pipeline:
+  # Processing mode
+  mode: "sync"  # sync, async
+
+  # Async settings
+  async:
+    detection_workers: 1
+    tracking_workers: 1
+    queue_size: 4
+
+  # Output settings
+  output:
+    save_detections: false
+    save_tracks: false
+    save_bev: false
+    output_dir: "output"
+
+# Visualization settings
+visualization:
+  enabled: true
+  show_bboxes: true
+  show_labels: true
+  show_confidence: true
+  show_distance: true
+  show_track_id: true
+  show_trajectory: true
+  show_fps: true
+  show_risk_indicator: true
+
+  # Colors (BGR format)
+  colors:
+    danger: [0, 0, 255]      # Red
+    warning: [0, 165, 255]   # Orange
+    safe: [0, 255, 0]        # Green
+    track: [255, 200, 100]   # Light blue
+
+# Benchmarking settings
+benchmark:
+  warmup_iterations: 50
+  benchmark_iterations: 200
+  export_results: true
+  results_path: "benchmark_results.json"
+
+# Export settings
+export:
+  output_dir: "exports"
+  onnx:
+    opset_version: 17
+    simplify: true
+    dynamic_batch: false
+    fp16: true
+
+# Segmentation settings
+segmentation:
+  enabled: false
+  backend: "yolo"  # yolo, semantic
+  model_path: null
+  num_classes: 10
+
+# Geospatial settings (for aerial/satellite imagery)
+geospatial:
+  enabled: false
+  default_crs: "EPSG:4326"
+  tile_size: 512
+  tile_overlap: 64
+
+# Data augmentation settings
+augmentation:
+  enabled: false
+  horizontal_flip: true
+  vertical_flip: false
+  rotation_range: [-15, 15]
+  scale_range: [0.8, 1.2]
+  brightness_range: [0.8, 1.2]
+  augmentations_per_image: 5
