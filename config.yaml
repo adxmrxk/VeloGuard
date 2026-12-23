@@ -43,9 +43,13 @@ detector:
   filter_classes: null
 
 # ONNX inference engine (for deployment)
+# When enabled, this replaces the PyTorch detector with ONNX Runtime.
+# Export a model first:  python export_onnx.py --fp32
+# NOTE: FP16 models (--fp16) require a GPU provider; the CPU provider
+# cannot load them. Use the FP32 export unless you are running on CUDA.
 onnx_engine:
   enabled: false
-  model_path: "exports/yolo11n_fp16.onnx"
+  model_path: "exports/yolo11n_fp32.onnx"
   providers: null  # null = auto-detect, or ["CUDAExecutionProvider", "CPUExecutionProvider"]
   num_threads: 4
 

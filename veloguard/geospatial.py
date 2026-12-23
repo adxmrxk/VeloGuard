@@ -181,7 +181,15 @@ class RasterLoader:
         elif self._gdal_available:
             return self._load_with_gdal(path)
         else:
-            # Fallback to OpenCV (no geospatial metadata)
+            # Fallback to OpenCV. This silently loses CRS, transform and
+            # bounds, so say so rather than returning a GeoRaster that only
+            # looks georeferenced.
+            logger.warning(
+                "Neither rasterio nor GDAL is available: reading %s as a plain "
+                "image. CRS, transform and bounds will be empty. "
+                "Install with: pip install rasterio",
+                path.name,
+            )
             return self._load_with_opencv(path)
 
     def _load_with_rasterio(self, path: Path) -> GeoRaster:
@@ -804,11 +812,14 @@ class SpectralIndices:
         blue = blue.astype(np.float32)
 
         denominator = nir + c1 * red - c2 * blue + l
-        evi = np.where(
-            denominator > 0,
-            gain * (nir - red) / denominator,
-            0
-        )
+        # np.where evaluates both branches, so guard the divide itself to
+        # avoid a divide-by-zero warning on masked-out pixels.
+        with np.errstate(divide='ignore', invalid='ignore'):
+            evi = np.where(
+                denominator > 0,
+                gain * (nir - red) / np.where(denominator > 0, denominator, 1),
+                0
+            )
         return np.clip(evi, -1, 1)
 
     @staticmethod

@@ -36,6 +36,35 @@ from veloguard import (
     create_side_by_side,
 )
 
+# Set once the first time a window fails to open, so the warning is not
+# reprinted for every frame of a video.
+_GUI_UNAVAILABLE = False
+
+
+def _show_window(title: str, image) -> bool:
+    """
+    Show an image, degrading gracefully when OpenCV has no GUI backend.
+
+    Headless builds of opencv-python raise cv2.error from imshow. Returns
+    False once that has happened so callers can skip display entirely.
+    """
+    global _GUI_UNAVAILABLE
+
+    if _GUI_UNAVAILABLE:
+        return False
+
+    try:
+        cv2.imshow(title, image)
+        return True
+    except cv2.error:
+        _GUI_UNAVAILABLE = True
+        print(
+            "\n[VeloGuard] OpenCV has no GUI backend, so no window can be shown.\n"
+            "            Results above are still valid; use --save to write output.\n"
+            "            Fix with: pip uninstall opencv-python-headless\n"
+        )
+        return False
+
 
 def print_banner():
     """Print startup banner."""
@@ -48,7 +77,7 @@ def print_banner():
 ║   ╚██╗ ██╔╝██╔══╝  ██║     ██║   ██║██║   ██║██║   ██║       ║
 ║    ╚████╔╝ ███████╗███████╗╚██████╔╝╚██████╔╝╚██████╔╝       ║
 ║     ╚═══╝  ╚══════╝╚══════╝ ╚═════╝  ╚═════╝  ╚═════╝        ║
-║                      GUARD-SIM v0.2.0                        ║
+║                      GUARD-SIM v0.3.0                        ║
 ║                                                              ║
 ║        Edge-Optimized Perception System                      ║
 ║        Multi-Object Tracking | TTC | BEV                     ║
@@ -113,9 +142,16 @@ def process_image(
 
     # Initialize pipeline
     if config_path:
-        pipeline = PerceptionPipeline(config_path=config_path)
+        config = PipelineConfig.from_yaml(config_path)
     else:
-        pipeline = PerceptionPipeline()
+        config = PipelineConfig()
+
+    # A single frame can never satisfy min_hits > 1, which would leave every
+    # track unconfirmed and report an empty scene regardless of image content.
+    if config.tracker_enabled and config.tracker_min_hits > 1:
+        config.tracker_min_hits = 1
+
+    pipeline = PerceptionPipeline(config=config)
 
     # Process
     result = pipeline.process_frame(image)
@@ -178,25 +214,25 @@ def process_image(
     print(f"  Total:          {timing.get('total_ms', 0):.2f}ms")
     print(f"  FPS:            {timing.get('fps', 0):.1f}")
 
+    # Build the display image once and reuse it for saving
+    if show_bev and result.bev_frame is not None:
+        display = pipeline.get_combined_view(result)
+    else:
+        display = result.annotated_frame
+
+    # Save first, so output is never lost to a display failure
+    if save_output:
+        output_path = path.with_suffix('.output.jpg')
+        cv2.imwrite(str(output_path), display)
+        print(f"\nSaved to: {output_path}")
+
     # Visualization
     print("\n" + "=" * 60)
     print("Displaying results... (Press any key to exit)")
     print("=" * 60)
 
-    if show_bev and result.bev_frame is not None:
-        combined = pipeline.get_combined_view(result)
-        cv2.imshow("VeloGuard-Sim: Camera + BEV", combined)
-    else:
-        cv2.imshow("VeloGuard-Sim", result.annotated_frame)
-
-    # Save output
-    if save_output:
-        output_path = path.with_suffix('.output.jpg')
-        if show_bev and result.bev_frame is not None:
-            cv2.imwrite(str(output_path), pipeline.get_combined_view(result))
-        else:
-            cv2.imwrite(str(output_path), result.annotated_frame)
-        print(f"\nSaved to: {output_path}")
+    if not _show_window("VeloGuard-Sim", display):
+        return
 
     cv2.waitKey(0)
     cv2.destroyAllWindows()
@@ -240,7 +276,11 @@ def process_video(
     if save_output:
         output_path = path.with_suffix('.output.mp4')
         fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-        out_width = width + 400 if show_bev else width  # BEV adds width
+        # BEV is appended to the right, so take its configured width
+        bev_width = pipeline.bev_projector.config.width if (
+            show_bev and pipeline.bev_projector is not None
+        ) else 0
+        out_width = width + bev_width
         writer = cv2.VideoWriter(str(output_path), fourcc, video_fps, (out_width, height))
         print(f"Saving to: {output_path}")
 
@@ -248,6 +288,7 @@ def process_video(
 
     fps_history = []
     paused = False
+    shown = True
 
     while True:
         if not paused:
@@ -269,7 +310,12 @@ def process_video(
                 writer.write(display)
 
             print_result_summary(result)
-            cv2.imshow("VeloGuard-Sim", display)
+            shown = _show_window("VeloGuard-Sim", display)
+
+        # Without a window there are no key events; keep processing frames
+        # so that --save still produces a complete output video.
+        if not shown:
+            continue
 
         key = cv2.waitKey(1 if not paused else 0) & 0xFF
 
@@ -298,21 +344,40 @@ def process_video(
 
 
 def process_camera(
-    camera_id: int,
+    camera_id,
     config_path: Optional[str] = None,
     show_bev: bool = True,
 ):
-    """Process live camera feed."""
-    cap = cv2.VideoCapture(camera_id)
+    """
+    Process a live camera feed.
+
+    Args:
+        camera_id: Local device index (int or digit string), or a stream URL
+            such as an RTSP/HTTP feed from a phone IP-camera app.
+    """
+    # A digit string is a local device; anything else is treated as a URL.
+    source = int(camera_id) if str(camera_id).isdigit() else str(camera_id)
+    is_stream = isinstance(source, str)
+
+    cap = cv2.VideoCapture(source)
     if not cap.isOpened():
-        sys.exit(f"Error: Could not open camera {camera_id}")
+        sys.exit(
+            f"Error: Could not open camera source: {source}\n"
+            + ("Check the URL is reachable from this machine and that the\n"
+               "phone app is streaming (open the URL in a browser to test).\n"
+               if is_stream else
+               "No camera at that index. Try --camera 0, or pass a stream URL\n"
+               "from a phone IP-camera app instead.\n")
+        )
 
-    # Set camera properties
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
-    cap.set(cv2.CAP_PROP_FPS, 30)
+    # Resolution hints only apply to real capture devices; setting them on a
+    # network stream is ignored at best and can stall some backends.
+    if not is_stream:
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+        cap.set(cv2.CAP_PROP_FPS, 30)
 
-    print(f"\nStreaming from camera {camera_id}")
+    print(f"\nStreaming from camera {source}")
     print("Press 'q' to quit, 'b' to toggle BEV, 'r' to reset tracking\n")
 
     # Initialize pipeline
@@ -337,7 +402,10 @@ def process_camera(
             display = result.annotated_frame
 
         print_result_summary(result)
-        cv2.imshow("VeloGuard-Sim Live", display)
+        if not _show_window("VeloGuard-Sim Live", display):
+            # Live mode is interactive by nature; without a window there is
+            # no way to quit, so stop rather than spin forever.
+            break
 
         key = cv2.waitKey(1) & 0xFF
         if key == ord('q'):
@@ -407,11 +475,13 @@ def demo_mode(config_path: Optional[str] = None):
 
     # Display
     combined = pipeline.get_combined_view(result)
-    cv2.imshow("VeloGuard-Sim Demo", combined)
+    shown = _show_window("VeloGuard-Sim Demo", combined)
 
     print("Pipeline initialized successfully!")
     print(f"Detection: {len(result.detections)} objects")
     print(f"Processing time: {result.timing['total_ms']:.1f}ms")
+    if not shown:
+        return
     print("\nPress any key to exit...")
 
     cv2.waitKey(0)
@@ -444,9 +514,10 @@ Examples:
     )
     parser.add_argument(
         "--camera", "-c",
-        type=int,
+        type=str,
         default=None,
-        help="Camera device ID (e.g., 0 for webcam)",
+        help="Camera device ID (e.g. 0) or a stream URL "
+             "(e.g. http://192.168.1.5:8080/video for a phone IP-camera app)",
     )
     parser.add_argument(
         "--config",

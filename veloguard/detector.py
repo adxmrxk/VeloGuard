@@ -109,6 +109,8 @@ class VeloGuardDetector:
         iou_threshold: float = 0.45,
         half_precision: bool = False,
         verbose: bool = False,
+        input_size: Tuple[int, int] = (640, 640),
+        filter_classes: Optional[List[str]] = None,
     ):
         """
         Initialize the VeloGuard detector.
@@ -120,11 +122,18 @@ class VeloGuardDetector:
             iou_threshold: IoU threshold for NMS [0-1]
             half_precision: Use FP16 inference (requires CUDA)
             verbose: Enable verbose model loading
+            input_size: Inference resolution as (width, height)
+            filter_classes: Restrict detection to these class names (None = all)
         """
         self.conf_threshold = conf_threshold
         self.iou_threshold = iou_threshold
         self.half_precision = half_precision
         self.verbose = verbose
+        self.input_size = tuple(input_size)
+
+        # Resolve class-name filter to the class IDs the model reports
+        self.filter_classes = filter_classes
+        self.filter_class_ids = self._resolve_class_filter(filter_classes)
 
         # Resolve device
         self.device = self._resolve_device(device)
@@ -134,6 +143,23 @@ class VeloGuardDetector:
 
         # Warmup model
         self._warmup()
+
+    @staticmethod
+    def _resolve_class_filter(
+        filter_classes: Optional[List[str]],
+    ) -> Optional[List[int]]:
+        """Map class names to COCO class IDs, ignoring unknown names."""
+        if not filter_classes:
+            return None
+
+        name_to_id = {name: idx for idx, name in enumerate(COCO_CLASSES)}
+        ids = [name_to_id[n] for n in filter_classes if n in name_to_id]
+
+        unknown = [n for n in filter_classes if n not in name_to_id]
+        if unknown:
+            print(f"[VeloGuard] Ignoring unknown filter_classes: {unknown}")
+
+        return ids or None
 
     def _resolve_device(self, device: str) -> str:
         """Resolve 'auto' device to actual device."""
@@ -168,12 +194,15 @@ class VeloGuardDetector:
 
         raise RuntimeError("No YOLO model could be loaded. Check ultralytics installation.")
 
-    def _warmup(self, imgsz: int = 640):
+    def _warmup(self, imgsz: Optional[int] = None):
         """Warmup model with dummy inference."""
-        dummy = np.zeros((imgsz, imgsz, 3), dtype=np.uint8)
+        w, h = self.input_size
+        dummy = np.zeros((h, w, 3), dtype=np.uint8) if imgsz is None else \
+            np.zeros((imgsz, imgsz, 3), dtype=np.uint8)
         self.model.predict(
             dummy,
             device=self.device,
+            imgsz=(h, w),
             half=self.half_precision,
             verbose=False,
         )
@@ -199,6 +228,7 @@ class VeloGuardDetector:
         """
         conf = conf if conf is not None else self.conf_threshold
         iou = iou if iou is not None else self.iou_threshold
+        classes = classes if classes is not None else self.filter_class_ids
 
         # Time the full pipeline
         t_start = time.perf_counter()
@@ -210,6 +240,7 @@ class VeloGuardDetector:
             conf=conf,
             iou=iou,
             classes=classes,
+            imgsz=(self.input_size[1], self.input_size[0]),  # ultralytics wants (h, w)
             half=self.half_precision,
             verbose=False,
         )

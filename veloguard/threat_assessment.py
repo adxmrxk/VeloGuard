@@ -181,6 +181,8 @@ class ThreatAssessor:
         fps: float = 30.0,
         ego_lane_width: float = 3.5,  # meters
         prediction_horizon: int = 30,  # frames
+        ttc_thresholds: Optional[Dict[str, float]] = None,
+        dist_thresholds: Optional[Dict[str, float]] = None,
     ):
         """
         Initialize threat assessor.
@@ -189,10 +191,26 @@ class ThreatAssessor:
             fps: Camera frame rate
             ego_lane_width: Assumed ego vehicle lane width
             prediction_horizon: Frames to predict ahead
+            ttc_thresholds: Override TTC bands, keys: critical/high/medium/low
+            dist_thresholds: Override distance bands, keys: critical/high/medium/low
         """
         self.fps = fps
         self.ego_lane_width = ego_lane_width
         self.prediction_horizon = prediction_horizon
+
+        # Instance-level thresholds shadow the class defaults, so callers can
+        # tune the bands from config.yaml without touching the class.
+        ttc = ttc_thresholds or {}
+        self.TTC_CRITICAL = ttc.get("critical", self.TTC_CRITICAL)
+        self.TTC_HIGH = ttc.get("high", self.TTC_HIGH)
+        self.TTC_MEDIUM = ttc.get("medium", self.TTC_MEDIUM)
+        self.TTC_LOW = ttc.get("low", self.TTC_LOW)
+
+        dist = dist_thresholds or {}
+        self.DIST_CRITICAL = dist.get("critical", self.DIST_CRITICAL)
+        self.DIST_HIGH = dist.get("high", self.DIST_HIGH)
+        self.DIST_MEDIUM = dist.get("medium", self.DIST_MEDIUM)
+        self.DIST_LOW = dist.get("low", self.DIST_LOW)
 
         self.depth_history = DepthHistory()
 

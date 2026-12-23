@@ -481,7 +481,12 @@ Examples:
         type=str,
         default=None,
         metavar="FILE",
-        help="Export results to JSON file",
+        help="Export results to JSON file (default: benchmark_results.json)",
+    )
+    parser.add_argument(
+        "--no-export",
+        action="store_true",
+        help="Do not write a results JSON file",
     )
     parser.add_argument(
         "--quiet", "-q",
@@ -511,9 +516,10 @@ Examples:
     # Print summary
     print(result.summary())
 
-    # Export JSON if requested
-    if args.export_json:
-        output_path = Path(args.export_json)
+    # Export JSON. Defaults to benchmark_results.json so that a plain
+    # `python benchmark.py` leaves results on disk, as the README describes.
+    if not args.no_export:
+        output_path = Path(args.export_json or "benchmark_results.json")
         with open(output_path, "w") as f:
             json.dump(asdict(result), f, indent=2)
         print(f"\n[Benchmark] Results exported to: {output_path}")

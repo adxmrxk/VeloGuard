@@ -142,6 +142,9 @@ class ObjectPriors:
         "sheep": (0.7, 0.8),
     })
 
+    # User-supplied priors for classes not covered above (see add_prior)
+    CUSTOM: Dict[str, Tuple[float, float]] = field(default_factory=dict)
+
     def get_dimensions(self, class_name: str) -> Optional[Tuple[float, float]]:
         """
         Get (width, height) for a class, searching all categories.
@@ -154,11 +157,35 @@ class ObjectPriors:
         """
         class_name = class_name.lower()
 
-        for category in [self.VEHICLES, self.PEDESTRIANS, self.TRAFFIC, self.ANIMALS]:
+        for category in [self.VEHICLES, self.PEDESTRIANS, self.TRAFFIC,
+                         self.ANIMALS, self.CUSTOM]:
             if class_name in category:
                 return category[class_name]
 
         return None
+
+    def add_prior(self, class_name: str, width_m: float, height_m: float) -> None:
+        """
+        Add or override the real-world dimensions for a class.
+
+        Overrides land in whichever category already holds the class, so an
+        override for 'car' replaces the VEHICLES entry rather than shadowing it.
+        Unknown classes are added to a CUSTOM category.
+
+        Args:
+            class_name: Object class name (e.g., 'car', 'person')
+            width_m: Lateral dimension in meters
+            height_m: Vertical dimension in meters
+        """
+        class_name = class_name.lower()
+        dims = (float(width_m), float(height_m))
+
+        for category in [self.VEHICLES, self.PEDESTRIANS, self.TRAFFIC, self.ANIMALS]:
+            if class_name in category:
+                category[class_name] = dims
+                return
+
+        self.CUSTOM[class_name] = dims
 
     def get_width(self, class_name: str, default: float = 1.0) -> float:
         """Get object width in meters."""

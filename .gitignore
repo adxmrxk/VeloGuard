@@ -1,1 +1,19 @@
 .claude/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Model weights (auto-downloaded on first run)
+*.pt
+*.onnx
+
+# Build / run outputs
+exports/
+output/
+benchmark_results.json
+*.output.jpg
+*.output.mp4

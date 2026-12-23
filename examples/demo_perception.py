@@ -6,7 +6,11 @@ Demonstrates the complete perception pipeline with visualization.
 """
 
 import sys
-sys.path.insert(0, '..')
+from pathlib import Path
+
+# Resolve the repo root from this file, not the working directory, so the
+# demo runs from anywhere (python examples/demo_x.py included).
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cv2
 import numpy as np
